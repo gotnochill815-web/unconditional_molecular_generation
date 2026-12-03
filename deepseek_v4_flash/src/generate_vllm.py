@@ -164,6 +164,7 @@ def load_engine(config, model_id):
         "seed": int(config.get("seed", 42)),
 
         "runner": "generate",
+        "tokenizer_mode": "deepseek_v4",
     }
 
     cpu_offload = float(
@@ -186,35 +187,20 @@ def load_engine(config, model_id):
 
 
 def prepare_prompt(tokenizer):
-
-    """Use the model's native tokenizer chat template."""
+    """Encode with vLLM's DeepSeek V4 tokenizer (non-thinking mode)."""
 
     messages = build_messages()
 
-    if not getattr(tokenizer, "chat_template", None):
-        raise RuntimeError(
-            "Tokenizer does not have a native chat template."
-        )
-
-    encoded = tokenizer.apply_chat_template(
+    prompt_token_ids = tokenizer.apply_chat_template(
         messages,
         tokenize=True,
-        return_dict=True,
         add_generation_prompt=True,
-        enable_thinking=False,
         thinking=False,
+        enable_thinking=False,
     )
 
-    prompt_token_ids = encoded["input_ids"]
-
-    if hasattr(prompt_token_ids, "tolist"):
-        prompt_token_ids = prompt_token_ids.tolist()
-
-    if (
-        prompt_token_ids
-        and isinstance(prompt_token_ids[0], list)
-    ):
-        prompt_token_ids = prompt_token_ids[0]
+    if not isinstance(prompt_token_ids, list) or not prompt_token_ids:
+        raise RuntimeError("Expected a non-empty list of token IDs.")
 
     rendered_prompt = tokenizer.decode(
         prompt_token_ids,
@@ -227,7 +213,6 @@ def prepare_prompt(tokenizer):
         messages,
         rendered_prompt,
     )
-
 
 def make_sampling_params(seed, generation_config, model_id):
 

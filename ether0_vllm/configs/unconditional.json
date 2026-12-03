@@ -23,7 +23,7 @@
     "num_generations": 10000,
     "temperature": 1.0,
     "top_p": 0.95,
-    "max_new_tokens": 128,
+    "max_new_tokens": 1024,
     "do_sample": true,
     "repetition_penalty": 1.0
   },
