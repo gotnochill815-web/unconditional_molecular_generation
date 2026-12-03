@@ -17,8 +17,7 @@ Requirements:
 
 Return only the SMILES string."""
 
-USER_PROMPT = "SMILES:"
-
+USER_PROMPT = "Propose a chemically valid molecule as a SMILES string."
 
 def build_messages():
     return [
