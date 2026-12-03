@@ -97,20 +97,28 @@ def extract_smiles(raw_output):
             text = text[open_tags[0].end():close_tags[0].start()].strip()
 
         else:
-            # Never extract words from an unfinished or unwrapped reasoning block.
-            if re.search(r"<\|think_start\|>|<think\b", text, flags=re.IGNORECASE):
-                return "", ""
-
-            # Permit a leading end-of-thinking marker, but no remaining markers.
+            # Drop one finished reasoning block and keep what follows it.
             text = re.sub(
-                r"^\s*(?:<\|think_end\|>|</think>)\s*",
+                r"^\s*(?:<think>.*?</think>|<\|think_start\|>.*?<\|think_end\|>)",
+                "",
+                text,
+                count=1,
+                flags=re.IGNORECASE | re.DOTALL,
+            )
+
+            # Drop a lone leading end-of-thinking marker.
+            text = re.sub(
+                r"^\s*(?:<\|think_end\|>|</think>)",
                 "",
                 text,
                 count=1,
                 flags=re.IGNORECASE,
-            )
+            ).strip()
 
-            if re.search(r"<\|think_end\|>|</think>", text, flags=re.IGNORECASE):
+            # Any marker still present means unfinished or malformed reasoning.
+            if re.search(
+                r"<\|think_(?:start|end)\|>|</?think\b", text, flags=re.IGNORECASE
+            ):
                 return "", ""
 
     # Accept explicitly labelled SMILES code fences only.
@@ -149,7 +157,7 @@ def extract_smiles(raw_output):
         candidate = candidate[2:-2].strip()
 
     # SMILES must be the entire candidate, not a word extracted from prose.
-    if not candidate or re.search(r"\s", candidate):
+    if not candidate or "*" in candidate or re.search(r"\s", candidate):
         return "", ""
 
     try:
