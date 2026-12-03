@@ -57,66 +57,110 @@ def calculate_properties(smiles):
 
 
 def extract_smiles(raw_output):
-    """Extract the first RDKit-valid SMILES from model output."""
+    """Extract a complete, explicitly delimited or standalone valid SMILES."""
 
-    if not raw_output:
+    if raw_output is None:
         return "", ""
 
     text = str(raw_output).strip()
+    if not text:
+        return "", ""
 
-    # ether0 output format
-    if "<|answer_start|>" in text:
-        text = text.rsplit("<|answer_start|>", 1)[1]
+    # Prefer Ether0's explicit answer token delimiters.
+    answer_start = "<|answer_start|>"
+    answer_end = "<|answer_end|>"
 
-    if "<|answer_end|>" in text:
-        text = text.split("<|answer_end|>", 1)[0]
+    if answer_start in text or answer_end in text:
+        if text.count(answer_start) != 1 or text.count(answer_end) != 1:
+            return "", ""
 
-    # Remove ether0 reasoning block
-    text = re.sub(
-        r"<\|think_start\|>.*?<\|think_end\|>",
-        "",
+        start = text.find(answer_start) + len(answer_start)
+        end = text.find(answer_end)
+
+        if end <= start:
+            return "", ""
+
+        text = text[start:end].strip()
+
+    else:
+        # Also support Ether0's loose XML answer format.
+        open_tags = list(re.finditer(r"<answer\b[^>]*>", text, flags=re.IGNORECASE))
+        close_tags = list(re.finditer(r"</answer\s*>", text, flags=re.IGNORECASE))
+
+        if open_tags or close_tags:
+            if len(open_tags) != 1 or len(close_tags) != 1:
+                return "", ""
+
+            if open_tags[0].end() > close_tags[0].start():
+                return "", ""
+
+            text = text[open_tags[0].end():close_tags[0].start()].strip()
+
+        else:
+            # Never extract words from an unfinished or unwrapped reasoning block.
+            if re.search(r"<\|think_start\|>|<think\b", text, flags=re.IGNORECASE):
+                return "", ""
+
+            # Permit a leading end-of-thinking marker, but no remaining markers.
+            text = re.sub(
+                r"^\s*(?:<\|think_end\|>|</think>)\s*",
+                "",
+                text,
+                count=1,
+                flags=re.IGNORECASE,
+            )
+
+            if re.search(r"<\|think_end\|>|</think>", text, flags=re.IGNORECASE):
+                return "", ""
+
+    # Accept explicitly labelled SMILES code fences only.
+    fence = re.fullmatch(
+        r"\s*```smiles[ \t]*\r?\n?(.*?)\r?\n?```[ \t]*\s*",
         text,
-        flags=re.DOTALL,
+        flags=re.IGNORECASE | re.DOTALL,
     )
 
-    # Existing SMILES extraction
-    text = (
-        text.replace("```smiles", "")
-        .replace("```SMILES", "")
-        .replace("```", "")
-    )
-
-    lines = [
-        line.strip()
-        for line in text.splitlines()
-        if line.strip()
-    ]
-
-    for line in lines:
-
-        line = re.sub(
-            r"^(smiles|molecule|output)\s*[:=]\s*",
-            "",
-            line,
-            flags=re.IGNORECASE,
+    if fence:
+        candidate = fence.group(1).strip()
+    elif "```" in text:
+        return "", ""
+    else:
+        # Accept explicit labels, or a complete bare SMILES response.
+        labelled = re.fullmatch(
+            r"\s*(?:smiles|molecule|output)\s*[:=]\s*(.*?)\s*",
+            text,
+            flags=re.IGNORECASE | re.DOTALL,
         )
 
-        line = line.strip().strip("`'\"")
+        candidate = labelled.group(1).strip() if labelled else text.strip()
 
-        candidates = [line]
-        candidates.extend(line.split())
+    # Remove common terminal generation tokens.
+    candidate = re.sub(
+        r"(?:</s>|<\|endoftext\|>|<\|im_end\|>|<\|fim_suffix\|>)\s*$",
+        "",
+        candidate,
+        flags=re.IGNORECASE,
+    ).strip()
 
-        for candidate in candidates:
+    # Remove simple surrounding quotation or Markdown bold formatting.
+    candidate = candidate.strip("`'\"")
 
-            candidate = candidate.strip().strip("`'\";,")
+    if candidate.startswith("**") and candidate.endswith("**"):
+        candidate = candidate[2:-2].strip()
 
-            canonical, _ = calculate_properties(candidate)
+    # SMILES must be the entire candidate, not a word extracted from prose.
+    if not candidate or re.search(r"\s", candidate):
+        return "", ""
 
-            if canonical:
-                return candidate, canonical
+    try:
+        canonical, _ = calculate_properties(candidate)
+    except Exception:
+        return "", ""
 
-    return "", ""
+    if not canonical:
+        return "", ""
 
+    return candidate, canonical
 
 def read_jsonl(path):
     path = Path(path)

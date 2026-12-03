@@ -17,9 +17,7 @@ Requirements:
 
 Return only the SMILES string."""
 
-USER_PROMPT = "SMILES:"
-
-
+USER_PROMPT = "Propose a chemically valid molecule."
 def build_messages():
     return [
         {"role": "system", "content": SYS_PROMPT},
