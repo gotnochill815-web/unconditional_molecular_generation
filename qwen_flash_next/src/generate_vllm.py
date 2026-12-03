@@ -425,6 +425,10 @@ def main():
                 generated_tokens=generated_tokens,
             )
 
+            record["finish_reason"] = (
+                result.outputs[0].finish_reason if result.outputs else None
+            )
+
             append_jsonl(output_path, record)
             completed_this_run += 1
 
